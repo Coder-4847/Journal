@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DayLog — My Journal</title>
+  <link rel="stylesheet" href="main.css" />
+  <link rel="stylesheet" href="history.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Lora:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+  <div class="app-wrapper">
+
+    <aside class="sidebar">
+      <div class="logo">
+        <span class="logo-icon">📓</span>
+        <span class="logo-text">DayLog</span>
+      </div>
+      <nav class="sidebar-nav">
+        <a href="index.html" class="nav-link">
+          <span class="nav-icon">✏️</span> Today's Entry
+        </a>
+        <a href="history.html" class="nav-link active">
+          <span class="nav-icon">📚</span> My Journal
+        </a>
+      </nav>
+      <div class="sidebar-date" id="sidebar-date"></div>
+    </aside>
+
+    <main class="main-content">
+
+      <header class="page-header">
+        <div class="header-left">
+          <h1 class="page-title">My Journal</h1>
+          <p class="page-subtitle" id="entry-summary"></p>
+        </div>
+        <div class="header-controls">
+          <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="search-input" class="search-input" placeholder="Search entries…" oninput="renderGrid()" />
+          </div>
+          <div class="header-filters">
+            <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All</button>
+            <button class="filter-btn" data-filter="5" onclick="setFilter('5')">😄</button>
+            <button class="filter-btn" data-filter="4" onclick="setFilter('4')">🙂</button>
+            <button class="filter-btn" data-filter="3" onclick="setFilter('3')">😐</button>
+            <button class="filter-btn" data-filter="2" onclick="setFilter('2')">😕</button>
+            <button class="filter-btn" data-filter="1" onclick="setFilter('1')">😞</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="stats-bar" id="stats-bar"></section>
+
+      <section class="timeline-section" id="timeline-section">
+        <h2 class="section-label">Mood over time</h2>
+        <div class="mood-timeline" id="mood-timeline"></div>
+      </section>
+
+      <section class="entries-section">
+        <div class="entries-grid" id="entries-grid"></div>
+        <div class="empty-state" id="empty-state" style="display:none;">
+          <span class="empty-icon" id="empty-icon">🌱</span>
+          <p class="empty-title" id="empty-title">No entries yet</p>
+          <p class="empty-sub" id="empty-sub">Head to <a href="index.html">Today's Entry</a> and start writing.</p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Read / Edit Modal -->
+  <div class="modal-overlay" id="modal-overlay" onclick="closeModal()">
+    <div class="modal" id="modal" onclick="event.stopPropagation()">
+      <button class="modal-close" onclick="closeModal()" title="Close">✕</button>
+      <div class="modal-header">
+        <div class="modal-mood" id="modal-mood"></div>
+        <div>
+          <h2 class="modal-title" id="modal-title"></h2>
+          <p class="modal-date" id="modal-date"></p>
+        </div>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-actions">
+        <button class="modal-delete-btn" id="modal-delete-btn" onclick="deleteFromModal()">🗑 Delete Entry</button>
+        <a class="modal-edit-btn" id="modal-edit-btn" href="#">✏️ Edit Entry</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirm Dialog -->
+  <div class="confirm-overlay" id="confirm-overlay">
+    <div class="confirm-box">
+      <p class="confirm-title">Delete this entry?</p>
+      <p class="confirm-sub">This can't be undone.</p>
+      <div class="confirm-actions">
+        <button class="confirm-cancel" onclick="closeConfirm()">Cancel</button>
+        <button class="confirm-ok" id="confirm-ok">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const now = new Date();
+    const todayKey = now.toISOString().split('T')[0];
+    document.getElementById('sidebar-date').textContent =
+      now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+    const moodEmoji = { 1:'😞', 2:'😕', 3:'😐', 4:'🙂', 5:'😄' };
+    const moodLabel = { 1:'Rough', 2:'Meh', 3:'Okay', 4:'Good', 5:'Great' };
+    const moodColor = { 1:'#e53e3e', 2:'#dd6b20', 3:'#d69e2e', 4:'#68d391', 5:'#38a169' };
+    const moodBg    = { 1:'#fff1f1', 2:'#fff6ed', 3:'#fffbea', 4:'#f0fff4', 5:'#e6ffed' };
+
+    let allEntries = [];
+    let activeFilter = 'all';
+    let currentModalDate = null;
+    let pendingDeleteDate = null;
+
+    function loadEntries() {
+      const index = JSON.parse(localStorage.getItem('daylog_index') || '[]');
+      allEntries = index
+        .map(k => JSON.parse(localStorage.getItem('daylog_' + k) || 'null'))
+        .filter(Boolean)
+        .reverse();
+    }
+
+    // ── Delete ────────────────────────────────────────────────────────────
+    function deleteFromModal() {
+      pendingDeleteDate = currentModalDate;
+      document.getElementById('confirm-overlay').classList.add('open');
+    }
+
+    function closeConfirm() {
+      document.getElementById('confirm-overlay').classList.remove('open');
+      pendingDeleteDate = null;
+    }
+
+    document.getElementById('confirm-ok').addEventListener('click', () => {
+      if (!pendingDeleteDate) return;
+      localStorage.removeItem('daylog_' + pendingDeleteDate);
+      const index = JSON.parse(localStorage.getItem('daylog_index') || '[]')
+        .filter(k => k !== pendingDeleteDate);
+      localStorage.setItem('daylog_index', JSON.stringify(index));
+      closeConfirm();
+      closeModal();
+      loadEntries();
+      renderAll();
+      showToast('Entry deleted.');
+    });
+
+    // ── Stats ─────────────────────────────────────────────────────────────
+    function renderStats() {
+      const bar = document.getElementById('stats-bar');
+      if (allEntries.length === 0) { bar.style.display = 'none'; return; }
+      bar.style.display = 'grid';
+      const withMood = allEntries.filter(e => e.mood);
+      const avg = withMood.length
+        ? (withMood.reduce((s, e) => s + e.mood, 0) / withMood.length).toFixed(1) : '—';
+      const totalWords = allEntries.reduce((s, e) => {
+        const t = (e.body || '').trim();
+        return s + (t ? t.split(/\s+/).length : 0);
+      }, 0);
+      const streak = calcStreak();
+      bar.innerHTML = `
+        <div class="stat-card"><span class="stat-number">${allEntries.length}</span><span class="stat-label">Total Entries</span></div>
+        <div class="stat-card"><span class="stat-number">${streak}</span><span class="stat-label">Day Streak 🔥</span></div>
+        <div class="stat-card"><span class="stat-number">${avg}</span><span class="stat-label">Avg Mood</span></div>
+        <div class="stat-card"><span class="stat-number">${totalWords.toLocaleString()}</span><span class="stat-label">Words Written</span></div>
+      `;
+    }
+
+    function calcStreak() {
+      const index = JSON.parse(localStorage.getItem('daylog_index') || '[]').slice().reverse();
+      if (!index.length) return 0;
+      let streak = 0, cursor = new Date(todayKey);
+      for (let k of index) {
+        const d = new Date(k);
+        const diff = Math.round((cursor - d) / 86400000);
+        if (diff === 0 || diff === 1) { streak++; cursor = d; } else break;
+      }
+      return streak;
+    }
+
+    // ── Timeline ──────────────────────────────────────────────────────────
+    function renderTimeline() {
+      const section = document.getElementById('timeline-section');
+      const container = document.getElementById('mood-timeline');
+      const entries = [...allEntries].reverse();
+      if (entries.length < 2) { section.style.display = 'none'; return; }
+      section.style.display = '';
+      container.innerHTML = entries.map((e, i) => {
+        const mood = e.mood || 3;
+        const color = moodColor[mood];
+        const label = new Date(e.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const heightPct = (mood / 5) * 100;
+        return `
+          <div class="timeline-bar-wrap" style="animation-delay:${i * 40}ms" title="${label}: ${moodLabel[mood]}">
+            <div class="timeline-bar" style="height:${heightPct}%; background:${color};"></div>
+            <span class="timeline-tick">${i % Math.ceil(entries.length / 8) === 0 ? label : ''}</span>
+          </div>`;
+      }).join('');
+    }
+
+    // ── Filter ────────────────────────────────────────────────────────────
+    function setFilter(f) {
+      activeFilter = f;
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      document.querySelector(`.filter-btn[data-filter="${f}"]`).classList.add('active');
+      renderGrid();
+    }
+
+    // ── Grid ──────────────────────────────────────────────────────────────
+    function renderGrid() {
+      const grid = document.getElementById('entries-grid');
+      const empty = document.getElementById('empty-state');
+      const query = document.getElementById('search-input').value.trim().toLowerCase();
+
+      let entries = allEntries;
+
+      if (activeFilter !== 'all')
+        entries = entries.filter(e => String(e.mood) === activeFilter);
+
+      if (query)
+        entries = entries.filter(e =>
+          (e.title || '').toLowerCase().includes(query) ||
+          (e.body  || '').toLowerCase().includes(query)
+        );
+
+      if (entries.length === 0) {
+        grid.innerHTML = '';
+        empty.style.display = 'flex';
+        document.getElementById('empty-icon').textContent = allEntries.length === 0 ? '🌱' : '🔎';
+        document.getElementById('empty-title').textContent = allEntries.length === 0 ? 'No entries yet' : 'No results found';
+        document.getElementById('empty-sub').innerHTML = allEntries.length === 0
+          ? 'Head to <a href="index.html">Today\'s Entry</a> and start writing.'
+          : 'Try a different search or filter.';
+        return;
+      }
+      empty.style.display = 'none';
+
+      // Group by month
+      const groups = {};
+      entries.forEach(e => {
+        const key = e.date.slice(0, 7); // "YYYY-MM"
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(e);
+      });
+
+      let cardIndex = 0;
+      grid.innerHTML = Object.entries(groups).map(([monthKey, monthEntries]) => {
+        const [yr, mo] = monthKey.split('-');
+        const monthLabel = new Date(yr, mo - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        const cards = monthEntries.map(e => buildCard(e, cardIndex++)).join('');
+        return `<div class="month-group"><h3 class="month-label">${monthLabel}</h3><div class="month-cards">${cards}</div></div>`;
+      }).join('');
+    }
+
+    function buildCard(e, i) {
+      const mood = e.mood || null;
+      const date = new Date(e.date);
+      const isToday = e.date === todayKey;
+      const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
+      const dateStr = date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+      const preview = (e.body || '').trim().slice(0, 160) || '<em style="color:var(--ink-faint)">Nothing written.</em>';
+      const wordCount = (e.body || '').trim() ? e.body.trim().split(/\s+/).length : 0;
+      const borderColor = mood ? moodColor[mood] : '#e0d5c0';
+      const cardBg = mood ? moodBg[mood] : '#fffef9';
+
+      return `
+        <div class="entry-card" style="border-top-color:${borderColor}; background:${cardBg}; animation-delay:${i * 50}ms"
+             onclick="openModal('${e.date}')">
+          <div class="entry-card-top">
+            <div class="entry-meta">
+              <span class="entry-dayname">${dayName}${isToday ? ' <span class="today-badge">Today</span>' : ''}</span>
+              <span class="entry-datestr">${dateStr}</span>
+            </div>
+            ${mood ? `<span class="entry-mood-badge" style="background:${borderColor}20; border-color:${borderColor};">${moodEmoji[mood]} ${moodLabel[mood]}</span>` : ''}
+          </div>
+          ${e.title ? `<h3 class="entry-title">${e.title}</h3>` : ''}
+          <p class="entry-preview">${preview}${(e.body || '').length > 160 ? '…' : ''}</p>
+          <div class="entry-footer">
+            <span class="entry-wordcount">${wordCount} word${wordCount !== 1 ? 's' : ''}</span>
+            <span class="entry-read-more">Read →</span>
+          </div>
+        </div>`;
+    }
+
+    // ── Modal ──────────────────────────────────────────────────────────────
+    function openModal(dateKey) {
+      const entry = JSON.parse(localStorage.getItem('daylog_' + dateKey) || 'null');
+      if (!entry) return;
+      currentModalDate = dateKey;
+      const mood = entry.mood;
+      const date = new Date(entry.date);
+      const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+      document.getElementById('modal-mood').textContent = mood ? moodEmoji[mood] : '';
+      document.getElementById('modal-title').textContent = entry.title || 'Untitled Entry';
+      document.getElementById('modal-date').textContent = dateStr + (mood ? ` · ${moodLabel[mood]} day` : '');
+
+      const rawBody = (entry.body || '').trim();
+      document.getElementById('modal-body').innerHTML = rawBody
+        ? '<p>' + rawBody.replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>') + '</p>'
+        : '<p><em>Nothing was written for this day.</em></p>';
+
+      // Edit button — always shown, links to index.html with date param for past entries
+      const editBtn = document.getElementById('modal-edit-btn');
+      if (dateKey === todayKey) {
+        editBtn.href = 'index.html';
+        editBtn.textContent = '✏️ Edit Entry';
+      } else {
+        editBtn.href = `index.html?date=${dateKey}`;
+        editBtn.textContent = '✏️ View in Editor';
+      }
+
+      document.getElementById('modal-overlay').classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.remove('open');
+      document.body.style.overflow = '';
+      currentModalDate = null;
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { closeConfirm(); closeModal(); }
+    });
+
+    // ── Toast ──────────────────────────────────────────────────────────────
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2800);
+    }
+
+    // ── Summary ───────────────────────────────────────────────────────────
+    function renderSummary() {
+      const c = allEntries.length;
+      document.getElementById('entry-summary').textContent =
+        c === 0 ? 'No entries written yet' : c === 1 ? '1 entry written' : `${c} entries written`;
+    }
+
+    function renderAll() {
+      renderSummary();
+      renderStats();
+      renderTimeline();
+      renderGrid();
+    }
+
+    loadEntries();
+    renderAll();
+  </script>
+
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DayLog — Daily Journal</title>
+  <link rel="stylesheet" href="main.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Lora:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+  <div class="app-wrapper">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="logo">
+        <span class="logo-icon">📓</span>
+        <span class="logo-text">DayLog</span>
+      </div>
+      <nav class="sidebar-nav">
+        <a href="index.html" class="nav-link active">
+          <span class="nav-icon">✏️</span> Today's Entry
+        </a>
+        <a href="history.html" class="nav-link">
+          <span class="nav-icon">📚</span> My Journal
+        </a>
+      </nav>
+      <div class="sidebar-date" id="sidebar-date"></div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+
+      <!-- Header -->
+      <header class="page-header">
+        <div class="header-left">
+          <h1 class="page-title">Today's Entry</h1>
+          <p class="page-subtitle" id="header-date"></p>
+        </div>
+        <button class="save-btn" id="save-btn" onclick="saveEntry()">
+          <span>Save Entry</span>
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        </button>
+      </header>
+
+      <!-- Mood Selector -->
+      <section class="mood-section">
+        <h2 class="section-label">How was your day?</h2>
+        <div class="mood-strip">
+          <button class="mood-btn" data-mood="1" onclick="selectMood(1)" title="Rough day">
+            <span class="mood-face">😞</span>
+            <span class="mood-label">Rough</span>
+          </button>
+          <button class="mood-btn" data-mood="2" onclick="selectMood(2)" title="Not great">
+            <span class="mood-face">😕</span>
+            <span class="mood-label">Meh</span>
+          </button>
+          <button class="mood-btn" data-mood="3" onclick="selectMood(3)" title="Okay">
+            <span class="mood-face">😐</span>
+            <span class="mood-label">Okay</span>
+          </button>
+          <button class="mood-btn" data-mood="4" onclick="selectMood(4)" title="Good day">
+            <span class="mood-face">🙂</span>
+            <span class="mood-label">Good</span>
+          </button>
+          <button class="mood-btn" data-mood="5" onclick="selectMood(5)" title="Great day">
+            <span class="mood-face">😄</span>
+            <span class="mood-label">Great</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Journal Paper -->
+      <section class="journal-section">
+        <div class="paper">
+          <div class="paper-lines" aria-hidden="true"></div>
+          <div class="paper-margin" aria-hidden="true"></div>
+          <div class="paper-content">
+            <input
+              type="text"
+              id="journal-title"
+              class="journal-title-input"
+              placeholder="Give today a title…"
+              maxlength="80"
+            />
+            <textarea
+              id="journal-body"
+              class="journal-textarea"
+              placeholder="What's on your mind? Write freely — this is your space…"
+              spellcheck="true"
+            ></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- Word Count -->
+      <div class="meta-bar">
+        <span class="word-count" id="word-count">0 words</span>
+        <span class="char-count" id="char-count">0 characters</span>
+        <span class="save-status" id="save-status"></span>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const now = new Date();
+    const dateKey = now.toISOString().split('T')[0];
+    const longDate = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const shortDate = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    document.getElementById('header-date').textContent = longDate;
+    document.getElementById('sidebar-date').textContent = shortDate;
+
+    let selectedMood = null;
+
+    const stored = JSON.parse(localStorage.getItem('daylog_' + dateKey) || 'null');
+    if (stored) {
+      document.getElementById('journal-title').value = stored.title || '';
+      document.getElementById('journal-body').value  = stored.body  || '';
+      if (stored.mood) selectMood(stored.mood, false);
+      updateCounts();
+    }
+
+    function selectMood(level, animate = true) {
+      selectedMood = level;
+      document.querySelectorAll('.mood-btn').forEach(btn => btn.classList.remove('selected'));
+      const target = document.querySelector(`.mood-btn[data-mood="${level}"]`);
+      if (target) {
+        target.classList.add('selected');
+        if (animate) { target.classList.add('pop'); setTimeout(() => target.classList.remove('pop'), 300); }
+      }
+    }
+
+    function updateCounts() {
+      const text = document.getElementById('journal-body').value.trim();
+      const words = text === '' ? 0 : text.split(/\s+/).length;
+      const chars = document.getElementById('journal-body').value.length;
+      document.getElementById('word-count').textContent = words + (words === 1 ? ' word' : ' words');
+      document.getElementById('char-count').textContent = chars + (chars === 1 ? ' character' : ' characters');
+    }
+    document.getElementById('journal-body').addEventListener('input', updateCounts);
+
+    let autoSaveTimer;
+    function scheduleAutoSave() {
+      clearTimeout(autoSaveTimer);
+      document.getElementById('save-status').textContent = 'Unsaved changes…';
+      autoSaveTimer = setTimeout(() => persistEntry(false), 2000);
+    }
+    document.getElementById('journal-title').addEventListener('input', scheduleAutoSave);
+    document.getElementById('journal-body').addEventListener('input', scheduleAutoSave);
+
+    function persistEntry(showToast = true) {
+      const entry = {
+        date: dateKey,
+        title: document.getElementById('journal-title').value,
+        body:  document.getElementById('journal-body').value,
+        mood:  selectedMood,
+        savedAt: new Date().toISOString()
+      };
+      localStorage.setItem('daylog_' + dateKey, JSON.stringify(entry));
+      const index = JSON.parse(localStorage.getItem('daylog_index') || '[]');
+      if (!index.includes(dateKey)) { index.push(dateKey); index.sort(); localStorage.setItem('daylog_index', JSON.stringify(index)); }
+      document.getElementById('save-status').textContent = 'Saved ✓';
+      if (showToast) showToastMsg('Entry saved! ✨');
+    }
+
+    function saveEntry() { persistEntry(true); }
+
+    function showToastMsg(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2800);
+    }
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveEntry(); }
+    });
+  </script>
+
+</body>
+</html>
